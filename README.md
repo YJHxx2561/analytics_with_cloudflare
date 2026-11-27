@@ -61,6 +61,40 @@ database_id = "<unique-ID-for-your-database>"
 npm run initSql
 ```
 
+### Reduce D1 reads (important)
+
+What changed in this release:
+
+1. Replaced per-request full-table `COUNT(*)` / `COUNT(DISTINCT)` with `t_page_stat` counters: rows read per request drop from O(history size) to a constant 2.
+2. Added a unique index on `t_website.domain`; new sites are inserted with `INSERT ... ON CONFLICT DO NOTHING` + `last_row_id`, removing an extra `SELECT last_insert_rowid()`.
+3. Added `t_page_visitor` for deduplication, so UV checks no longer scan the visit log.
+4. Grouped writes with `db.batch()` to reduce D1 round trips.
+5. Added request validation — missing `hostname` / `url` now returns HTTP 400.
+6. Added `migration.sql` for one-click migration and historical backfill, plus an optional `KEEP_VISIT_LOG=false` switch to disable raw-log writes.
+
+The old version ran `COUNT(*)` and `COUNT(DISTINCT visitor_ip)` on every `/api/visit` request. D1 bills by **rows scanned**: with 100,000 historical visits, each request reads 100,000 rows, so the free tier's 5 million rows/day limit is hit very quickly.
+
+The new version keeps counters at write time:
+
+- `t_page_stat` stores pv / uv per page; returning them costs one primary-key read.
+- `t_page_visitor` deduplicates on `(website, page, IP)`; `INSERT OR IGNORE` + `changes` tells whether the visitor is new.
+- Website lookup uses a unique index on `domain`, so it scans one row.
+
+Rows read per request drop from O(history size) to a constant 2 (website + counters).
+
+**Existing databases need a one-time migration** (create tables/indexes and backfill counters from the visit log):
+
+```bash
+npm run migrate        # remote database
+npm run migrateLocal   # local database (optional)
+```
+
+For a fresh database, keep using `npm run initSql`; `schema.sql` already contains the new tables. The migration is idempotent. If the unique index fails because of duplicate domains, merge those rows in `t_website` first.
+
+Optional: if you are also close to the write limit (100,000 rows/day on the free tier), add the text binding `KEEP_VISIT_LOG = "false"` in `wrangler.toml` to stop storing raw visit logs. Counters still work, but per-visit analysis is no longer possible.
+
+> UV uses `CF-Connecting-IP` as the visitor identifier. Make sure this header is available if your site sits behind another proxy.
+
 ### Deploy
 
 ```bash

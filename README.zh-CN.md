@@ -60,6 +60,40 @@ database_id = "<unique-ID-for-your-database>"
 npm run initSql
 ```
 
+### 降低 D1 读取量（重要）
+
+本次改进：
+
+1. 用 `t_page_stat` 计数器替代每次请求的全表 `COUNT(*)` / `COUNT(DISTINCT)`，单次读取从 O(历史访问数) 降为固定 2 行；
+2. `t_website.domain` 加唯一索引，新站点用 `INSERT ... ON CONFLICT DO NOTHING` + `last_row_id` 写入，省掉额外一次 `SELECT last_insert_rowid()`；
+3. 新增 `t_page_visitor` 去重表，UV 判断不再扫描历史访问日志；
+4. 写入操作用 `db.batch()` 合并，减少与 D1 的往返次数；
+5. 请求参数增加校验，`hostname` / `url` 缺失时返回 400；
+6. 提供 `migration.sql` 一键迁移并回填历史数据，可选 `KEEP_VISIT_LOG=false` 关闭明细写入。
+
+旧版每次 `/api/visit` 请求都会执行 `COUNT(*)` 和 `COUNT(DISTINCT visitor_ip)`。D1 按**扫描行数**计费：历史记录有 10 万条，单次请求就要读取 10 万行，数据量越大越容易撞上免费版每天 500 万行的读取上限。
+
+新版本改为**写入时维护计数器**：
+
+- `t_page_stat` 按页面保存 pv / uv，返回时按主键读取 1 行；
+- `t_page_visitor` 用 `(站点, 页面, IP)` 主键去重，通过 `INSERT OR IGNORE` 的 `changes` 判断是否为新访客；
+- 站点查询走 `domain` 唯一索引，只扫描 1 行。
+
+单次请求的读取行数从 O(历史访问数) 降为固定 2 行（站点 + 计数），不再随数据量增长。
+
+**已有数据库需要执行一次迁移**（建表 / 建索引，并从历史访问日志回填计数）：
+
+```bash
+npm run migrate        # 线上数据库
+npm run migrateLocal   # 本地数据库（可选）
+```
+
+新数据库仍然执行 `npm run initSql` 即可，`schema.sql` 已包含新表。迁移脚本可重复执行；如果建唯一索引时报重复域名错误，请先合并 `t_website` 中的重复记录。
+
+可选：如果写入额度（免费版每天 10 万行）也吃紧，可以在 `wrangler.toml` 中加文本绑定 `KEEP_VISIT_LOG = "false"`，停止写原始明细日志，计数不受影响；代价是无法再做基于明细的分析。
+
+> UV 以 `CF-Connecting-IP` 作为访客标识。如果你的站点位于其它代理之后，请确认该请求头可用。
+
 
 ### 发布
 

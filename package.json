@@ -6,7 +6,9 @@
     "dev": "wrangler dev",
     "start": "wrangler dev",
     "initSqlLocal": "npx wrangler d1 execute web_analytics --local --file=./schema.sql",
-    "initSql": "npx wrangler d1 execute web_analytics  --file=./schema.sql --remote"
+    "initSql": "npx wrangler d1 execute web_analytics  --file=./schema.sql --remote",
+    "migrateLocal": "npx wrangler d1 execute web_analytics --local --file=./migration.sql",
+    "migrate": "npx wrangler d1 execute web_analytics --remote --file=./migration.sql"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20231121.0",
@@ -15,6 +17,7 @@
     "wrangler": "^3.0.0"
   },
   "dependencies": {
+    "analytics_with_cloudflare": "file:",
     "hono": "^3.10.3"
   }
 }
