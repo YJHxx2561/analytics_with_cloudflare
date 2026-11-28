@@ -71,6 +71,8 @@ What changed in this release:
 4. Grouped writes with `db.batch()` to reduce D1 round trips.
 5. Added request validation — missing `hostname` / `url` now returns HTTP 400.
 6. Added `migration.sql` for one-click migration and historical backfill, plus an optional `KEEP_VISIT_LOG=false` switch to disable raw-log writes.
+7. The Worker now hosts the front-end script itself: `<script defer src="https://<your-worker-domain>/js/index.min.js"></script>`. The script automatically uses the current origin as the API address, so `data-base-url` is no longer needed.
+8. The API returns pv / uv for every request, including read-only refresh calls from custom scripts. Repeated requests from the same visitor and page within 60 seconds only read counters and skip all writes, preventing inflated PV and further reducing reads/writes.
 
 The old version ran `COUNT(*)` and `COUNT(DISTINCT visitor_ip)` on every `/api/visit` request. D1 bills by **rows scanned**: with 100,000 historical visits, each request reads 100,000 rows, so the free tier's 5 million rows/day limit is hit very quickly.
 

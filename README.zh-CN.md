@@ -69,7 +69,9 @@ npm run initSql
 3. 新增 `t_page_visitor` 去重表，UV 判断不再扫描历史访问日志；
 4. 写入操作用 `db.batch()` 合并，减少与 D1 的往返次数；
 5. 请求参数增加校验，`hostname` / `url` 缺失时返回 400；
-6. 提供 `migration.sql` 一键迁移并回填历史数据，可选 `KEEP_VISIT_LOG=false` 关闭明细写入。
+6. 提供 `migration.sql` 一键迁移并回填历史数据，可选 `KEEP_VISIT_LOG=false` 关闭明细写入；
+7. Worker 直接托管前端脚本，站点只需 `<script defer src="https://<你的 Worker 域名>/js/index.min.js"></script>`，脚本会自动把接口地址设为当前域名，无需 `data-base-url`；
+8. 接口对所有请求都返回 pv / uv，兼容自定义脚本的纯刷新请求；60 秒内同一访客同一页面的重复请求只读计数、不写库，避免刷新导致 PV 虚高，同时进一步减少读写。
 
 旧版每次 `/api/visit` 请求都会执行 `COUNT(*)` 和 `COUNT(DISTINCT visitor_ip)`。D1 按**扫描行数**计费：历史记录有 10 万条，单次请求就要读取 10 万行，数据量越大越容易撞上免费版每天 500 万行的读取上限。
 

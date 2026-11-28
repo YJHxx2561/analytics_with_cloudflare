@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 
 import { checkUrl, getUrlData } from './lib/util';
 import { getOrCreateWebsiteId, recordVisit } from './lib/dbutil';
+import { SCRIPT_BASE64 } from './lib/embedScript';
 
 type Bindings = {
   DB: D1Database
@@ -21,6 +22,26 @@ type VisitBody = {
 const app = new Hono<{ Bindings: Bindings }>()
 
 app.get("/", (c) => c.text("Hello World-2023"));
+
+// 由 Worker 直接托管前端脚本，并把默认接口地址改成当前域名。
+// 已部署站点只需保持 <script defer src="https://<你的域名>/js/index.min.js"></script>，
+// 不需要写 data-base-url，也不需要改动站点文件。
+app.get('/js/index.min.js', (c) => {
+  const bytes = Uint8Array.from(atob(SCRIPT_BASE64), (ch) => ch.charCodeAt(0))
+  const script = new TextDecoder().decode(bytes)
+  const origin = new URL(c.req.url).origin
+  const patched = script.replace(
+    'let i="https://webviso.yestool.org"',
+    `let i="${origin}"`
+  )
+  return new Response(patched, {
+    headers: {
+      'Content-Type': 'application/javascript; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    },
+  })
+})
+
 app.use('/api/*', cors());
 
 app.post('/api/visit', async (c) => {
@@ -41,8 +62,6 @@ app.post('/api/visit', async (c) => {
       referrerPath = referrerData.pathname
     }
 
-    const wantPv = body.pv === true
-    const wantUv = body.uv === true
     const visitorIp =
       c.req.header('CF-Connecting-IP') ||
       c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
@@ -55,14 +74,12 @@ app.post('/api/visit', async (c) => {
       referrerDomain,
       referrerPath,
       visitorIp,
-      withCounts: wantPv || wantUv,
       keepRawLog: c.env.KEEP_VISIT_LOG !== 'false',
     })
 
-    const data: { pv?: number, uv?: number } = {}
-    if (wantPv) data.pv = counts?.pv ?? 0
-    if (wantUv) data.uv = counts?.uv ?? 0
-    return c.json({ ret: 'OK', data })
+    // 无论请求是否带 pv/uv 标志都返回当前计数，兼容自定义脚本的纯刷新请求。
+    // 60 秒内的重复请求已在 recordVisit 中短路，不会重复计数或写库。
+    return c.json({ ret: 'OK', data: counts })
   } catch (e) {
     console.error(e)
     return c.json({ ret: 'ERROR', data: null, message: 'Error, Internal Server Error' })
