@@ -97,6 +97,31 @@ Optional: if you are also close to the write limit (100,000 rows/day on the free
 
 > UV uses `CF-Connecting-IP` as the visitor identifier. Make sure this header is available if your site sits behind another proxy.
 
+### Deployment configuration (optional)
+
+All variables below are optional — edit or remove them in `wrangler.toml`; code defaults apply when absent:
+
+| Variable | Default | Description |
+|---|---|---|
+| `ALLOWED_DOMAINS` | unrestricted | Comma-separated hostname allowlist. Supports `example.com`, `*.example.com`, and keywords like `yjhup`. Leave empty or remove to disable validation |
+| `DEDUP_WINDOW_SECONDS` | `60` | Deduplication window per visitor and page, in seconds. `0` disables it |
+| `KEEP_VISIT_LOG` | `true` | Set to `false` to stop writing raw visit logs; counters still work |
+
+For local development, copy `.dev.vars.example` to `.dev.vars` (already git-ignored).
+
+Useful commands:
+
+```bash
+npm run typecheck      # type check
+npm run build:embed    # regenerate the Worker-embedded script from front/dist/index.min.js
+npm run dev            # local development
+npm run migrate        # upgrade / backfill the remote D1 database (idempotent)
+npm run deploy         # runs typecheck + build:embed first, then deploys
+```
+
+First deployment: set the database ID in `wrangler.toml` → `npm run initSql` → `npm run deploy`.
+
+
 ### Deploy
 
 ```bash

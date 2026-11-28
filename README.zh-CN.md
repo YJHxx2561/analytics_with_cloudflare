@@ -97,6 +97,31 @@ npm run migrateLocal   # 本地数据库（可选）
 > UV 以 `CF-Connecting-IP` 作为访客标识。如果你的站点位于其它代理之后，请确认该请求头可用。
 
 
+### 部署配置（可选）
+
+`wrangler.toml` 中的以下变量都可以按需修改或删除；不配置时走代码默认值：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `ALLOWED_DOMAINS` | 不限制 | 逗号分隔的域名白名单；支持 `example.com`、`*.example.com`、关键词 `yjhup`。留空或删除即不校验 |
+| `DEDUP_WINDOW_SECONDS` | `60` | 同一 IP 同一页面的去重窗口（秒）；`0` 表示关闭去重 |
+| `KEEP_VISIT_LOG` | `true` | 设为 `false` 停止写原始访问明细，计数不受影响 |
+
+本地开发可把 `.dev.vars.example` 复制为 `.dev.vars`（已被 git 忽略）。
+
+常用命令：
+
+```bash
+npm run typecheck      # 类型检查
+npm run build:embed    # 从 front/dist/index.min.js 重新生成 Worker 内嵌脚本
+npm run dev            # 本地开发
+npm run migrate        # 线上库升级 / 回填计数（可重复执行）
+npm run deploy         # 自动先 typecheck + build:embed，再部署
+```
+
+首次部署顺序：填好 `wrangler.toml` 里的数据库 ID → `npm run initSql` → `npm run deploy`。
+
+
 ### 发布
 
 ```

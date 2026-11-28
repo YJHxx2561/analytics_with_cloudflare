@@ -10,6 +10,7 @@ export type VisitInput = {
   referrerPath: string;
   visitorIp: string;
   keepRawLog: boolean;
+  dedupWindowMs: number;
 };
 
 type PageState = {
@@ -70,16 +71,16 @@ export async function getOrCreateWebsiteId(db: D1Database, domain: string): Prom
   throw new Error('Unable to resolve website id');
 }
 
-function isWithinWindow(lastSeen: string | null): boolean {
-  if (!lastSeen) return false;
+function isWithinWindow(lastSeen: string | null, windowMs: number): boolean {
+  if (!lastSeen || windowMs <= 0) return false;
   // D1 的 CURRENT_TIMESTAMP 是 UTC，格式 "YYYY-MM-DD HH:MM:SS"
   const ts = Date.parse(lastSeen.replace(' ', 'T') + 'Z');
-  return Number.isFinite(ts) && Date.now() - ts < 60_000;
+  return Number.isFinite(ts) && Date.now() - ts < windowMs;
 }
 
 /**
  * 一次查询同时拿到当前计数和该访客最近一次访问时间：
- * - 60 秒内的重复请求（前端每 60 秒刷新显示、visibilitychange、pagehide）只读返回，不写库；
+ * - 去重窗口内的重复请求（前端定时刷新、visibilitychange、pagehide）只读返回，不写库；
  * - 新访问才写去重表和计数表，计数在内存里加好后直接返回，省掉最后那次 SELECT。
  */
 export async function recordVisit(db: D1Database, input: VisitInput): Promise<VisitCounts> {
@@ -100,7 +101,7 @@ export async function recordVisit(db: D1Database, input: VisitInput): Promise<Vi
   const pv = Number(state?.pv ?? 0);
   const uv = Number(state?.uv ?? 0);
 
-  if (isWithinWindow(state?.last_seen ?? null)) {
+  if (isWithinWindow(state?.last_seen ?? null, input.dedupWindowMs)) {
     return { pv, uv };
   }
 

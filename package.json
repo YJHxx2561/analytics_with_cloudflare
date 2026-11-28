@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "scripts": {
     "deploy": "wrangler deploy",
+    "predeploy": "npm run typecheck && npm run build:embed",
+    "typecheck": "tsc --noEmit",
+    "build:embed": "node scripts/build-embed.mjs",
     "dev": "wrangler dev",
     "start": "wrangler dev",
     "initSqlLocal": "npx wrangler d1 execute web_analytics --local --file=./schema.sql",
@@ -17,7 +20,6 @@
     "wrangler": "^3.0.0"
   },
   "dependencies": {
-    "analytics_with_cloudflare": "file:",
     "hono": "^3.10.3"
   }
 }

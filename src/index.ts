@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 
-import { checkUrl, getUrlData } from './lib/util';
+import { checkUrl, getUrlData, isHostAllowed, parseBoundedInt } from './lib/util';
 import { getOrCreateWebsiteId, recordVisit } from './lib/dbutil';
 import { SCRIPT_BASE64 } from './lib/embedScript';
 
@@ -9,6 +9,10 @@ type Bindings = {
   DB: D1Database
   // 设为 "false" 可停止写原始访问日志，进一步节省写入额度（计数不受影响）
   KEEP_VISIT_LOG?: string
+  // 可选域名白名单，逗号分隔；留空表示不限制。支持 example.com / *.example.com / 关键词
+  ALLOWED_DOMAINS?: string
+  // 同一访客同一页面的去重窗口（秒），默认 60，设为 0 可关闭去重
+  DEDUP_WINDOW_SECONDS?: string
 }
 
 type VisitBody = {
@@ -49,11 +53,16 @@ app.post('/api/visit', async (c) => {
     const body = await c.req.json<VisitBody>()
     const hostname = typeof body.hostname === 'string' ? body.hostname : ''
     const urlPath = typeof body.url === 'string' ? body.url : ''
-    if (!hostname || !urlPath) {
-      return c.json({ ret: 'ERROR', data: null, message: 'hostname and url are required' }, 400)
+    if (!hostname || !urlPath || hostname.length > 255 || urlPath.length > 2048) {
+      return c.json({ ret: 'ERROR', data: null, message: 'invalid hostname or url' }, 400)
+    }
+    if (!isHostAllowed(hostname, c.env.ALLOWED_DOMAINS)) {
+      return c.json({ ret: 'ERROR', data: null, message: 'hostname not allowed' }, 403)
     }
 
-    const referrer = typeof body.referrer === 'string' ? body.referrer : ''
+    const referrer = typeof body.referrer === 'string' && body.referrer.length <= 2048
+      ? body.referrer
+      : ''
     let referrerDomain = ''
     let referrerPath = ''
     if (referrer && checkUrl(referrer)) {
@@ -75,6 +84,7 @@ app.post('/api/visit', async (c) => {
       referrerPath,
       visitorIp,
       keepRawLog: c.env.KEEP_VISIT_LOG !== 'false',
+      dedupWindowMs: parseBoundedInt(c.env.DEDUP_WINDOW_SECONDS, 60, 0, 86400) * 1000,
     })
 
     // 无论请求是否带 pv/uv 标志都返回当前计数，兼容自定义脚本的纯刷新请求。
@@ -82,6 +92,10 @@ app.post('/api/visit', async (c) => {
     return c.json({ ret: 'OK', data: counts })
   } catch (e) {
     console.error(e)
+    const message = e instanceof Error ? e.message : String(e)
+    if (message.includes('exceeded D1') || message.includes('free tier')) {
+      return c.json({ ret: 'ERROR', data: null, message: 'D1 quota exceeded' }, 503)
+    }
     return c.json({ ret: 'ERROR', data: null, message: 'Error, Internal Server Error' })
   }
 })

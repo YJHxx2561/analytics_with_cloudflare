@@ -5,18 +5,30 @@
   );
 
   setTimeout(function () {
-    var addHeadStr = '<meta property="og:site_counter_author" content="yestool"></meta>'
-      + '<meta property="og:site_counter_author_url" content="https://webviso.yestool.org"></meta>';
-    
-    if (document.head){
-      document.head.innerHTML += addHeadStr;
-    }
+    if (!document.head) return;
+    // 不要用 innerHTML += 重建整个 head，否则会清掉站点已有元素上的事件监听器
+    [
+      ['og:site_counter_author', 'yestool'],
+      ['og:site_counter_author_url', 'https://webviso.yestool.org']
+    ].forEach(function (pair) {
+      var meta = document.createElement('meta');
+      meta.setAttribute('property', pair[0]);
+      meta.setAttribute('content', pair[1]);
+      document.head.appendChild(meta);
+    });
   }, 500);
 
-  const script = document.currentScript;
-  let dataBaseUrl = script.getAttribute('data-base-url');
-  let dataPagePvId = script.getAttribute('data-page-pv-id');
-  let dataPageUvId = script.getAttribute('data-page-uv-id');
+  // currentScript 在 type="module" 或动态插入时为 null，做一次回退查找
+  const script = document.currentScript || (function () {
+    var nodes = document.getElementsByTagName('script');
+    for (var i = nodes.length - 1; i >= 0; i--) {
+      if (nodes[i].src && nodes[i].src.indexOf('index.min.js') !== -1) return nodes[i];
+    }
+    return null;
+  })();
+  let dataBaseUrl = script && script.getAttribute('data-base-url');
+  let dataPagePvId = script && script.getAttribute('data-page-pv-id');
+  let dataPageUvId = script && script.getAttribute('data-page-uv-id');
 
   const WebViso = {};
   WebViso.version = '0.0.0';
